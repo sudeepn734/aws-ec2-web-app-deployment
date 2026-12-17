@@ -1,0 +1,56 @@
+---
+- name: Deploy web application container on AWS EC2
+  hosts: ec2
+  become: true
+
+  vars:
+    image_name: sudeep-web-app:latest
+    container_name: sudeep-web-app
+    host_port: 80
+    container_port: 80
+
+  tasks:
+    - name: Install Docker
+      ansible.builtin.package:
+        name: docker
+        state: present
+
+    - name: Start and enable Docker
+      ansible.builtin.service:
+        name: docker
+        state: started
+        enabled: true
+
+    - name: Copy application files to the server
+      ansible.builtin.copy:
+        src: ../
+        dest: /opt/sudeep-web-app/
+        mode: preserve
+
+    - name: Build Docker image on the server
+      ansible.builtin.command: docker build -t {{ image_name }} /opt/sudeep-web-app
+      changed_when: true
+
+    - name: Remove old container if it exists
+      ansible.builtin.command: docker rm -f {{ container_name }}
+      register: remove_result
+      failed_when: false
+      changed_when: remove_result.rc == 0
+
+    - name: Run application container
+      ansible.builtin.command: >
+        docker run -d
+        --name {{ container_name }}
+        --restart unless-stopped
+        -p {{ host_port }}:{{ container_port }}
+        {{ image_name }}
+      changed_when: true
+
+    - name: Verify the application responds
+      ansible.builtin.uri:
+        url: http://localhost:{{ host_port }}
+        status_code: 200
+      register: health_check
+      retries: 5
+      delay: 2
+      until: health_check.status == 200
